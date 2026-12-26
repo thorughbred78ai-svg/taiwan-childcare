@@ -1,5 +1,7 @@
 # Taiwan Childcare Finder — Fees, places and penalties in one place
 
+<a id="english"></a>
+
 > **Pain point:** Parents juggle scattered lists to compare preschools. This unifies childcare fees, approved places, quasi-public status, penalty records and subsidy estimates.
 
 [English](#english) | [繁體中文](#zh-tw)
