@@ -1,0 +1,4 @@
+/target
+data/cache.json
+*.env
+__pycache__/

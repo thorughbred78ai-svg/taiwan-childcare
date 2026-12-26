@@ -1,0 +1,9 @@
+[Unit]
+Description=taiwan-childcare socket (127.0.0.1:8934)
+
+[Socket]
+ListenStream=127.0.0.1:8934
+Accept=no
+
+[Install]
+WantedBy=sockets.target

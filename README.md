@@ -1,0 +1,86 @@
+# 台灣托育幼兒園查詢 taiwan-childcare
+
+[![CI](https://github.com/thorughbred78ai-svg/taiwan-childcare/actions/workflows/ci.yml/badge.svg)](https://github.com/thorughbred78ai-svg/taiwan-childcare/actions/workflows/ci.yml)
+![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
+![Rust](https://img.shields.io/badge/Rust-axum-orange.svg)
+![Port](https://img.shields.io/badge/port-127.0.0.1%3A8934-blue.svg)
+
+非官方開放資料工具（創作者 HHHuang，MIT）：查詢全台托嬰中心與幼兒園的
+月平均收費、核定名額、準公共狀態、裁罰紀錄彙總與中央補助試算，
+含 GIS 地圖、縣市彙總與 CSV 匯出。雙語介面（繁體中文 / English）。
+
+![screenshot](docs/screenshot.png)
+
+## 重要限制（先讀）
+
+- 「未查得裁罰紀錄」**不代表安全**，只表示來源資料中查無紀錄。
+- 核定名額**不是即時空缺**；即時空缺未以免金鑰方式公開，請向園所確認。
+- 托嬰中心來源無收費與準公共欄位，顯示「未提供」，不推測。
+- 撤銷/廢止立案名冊僅桃園、臺中以機讀格式開放；其他縣市查無不代表立案正常。
+- 費用、名額、補助資格以主管機關與園所公告為準；地方加碼未含。
+- **個資保護**：只用機構層級欄位；負責人/行為人姓名於匯入時丟棄，
+  絕不蒐集兒童或家長資料。
+
+## 資料來源（免金鑰，2026-12-26 實測）
+
+| 資料 | 官方來源 | 取得方式 |
+|---|---|---|
+| 幼兒園基本資料/月費/核定名額/準公共/裁罰 | 全國教保資訊網（教育部） | kiang 開源鏡像（CC-BY 標示）`preschools.json`/`punish_all.json` |
+| 托嬰中心/核定收托 | 兒童托育媒合平台（衛福部社家署） | kiang 開源鏡像（CC-BY 標示）`babycare.json` |
+| 幼兒園名錄（交叉核對） | 政府資料開放平臺 dataset 6086（教育部統計處） | data.gov.tw |
+| 撤銷/廢止立案名冊 | 桃園 25926 / 臺中 84059 | data.gov.tw 機讀檔 |
+| 補助金額表 | 衛福部社家署、教育部、國發會人口對策 | 靜態表，標示日期 |
+
+官方站（ap.ece.moe.edu.tw、ncwisweb.sfaa.gov.tw）無公開免金鑰 API，
+故採 CC-BY 開源鏡像並標示出處；鏡像延遲時以官方站為準。
+
+## 執行
+
+```bash
+cargo build --release
+./target/release/taiwan-childcare   # http://127.0.0.1:8934
+```
+
+systemd socket activation（閒置 600 秒自動退出）：
+
+```bash
+cp systemd/taiwan-childcare.{socket,service} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now taiwan-childcare.socket
+```
+
+環境變數：`IDLE_TIMEOUT_SECS`（預設 600，0 停用）、`DATA_DIR`（快取目錄）。
+
+## API
+
+見 [docs/API.md](docs/API.md)。主要端點：`/api/institutions`、`/api/summary`、
+`/api/revoked`、`/api/subsidy`、`/api/export.csv`、`/api/sources`、`/api/health`。
+
+## 文件
+
+[SKILL.md](SKILL.md) · [docs/API.md](docs/API.md) · [mcp/README.md](mcp/README.md) ·
+[telegram/README.md](telegram/README.md) · [SECURITY.md](SECURITY.md) ·
+[docs/BUILD.md](docs/BUILD.md) · [docs/PRIVACY.md](docs/PRIVACY.md) ·
+[docs/SBOM.md](docs/SBOM.md) · [docs/AUDIT.md](docs/AUDIT.md) ·
+[docs/SIGNING.md](docs/SIGNING.md)
+
+---
+
+# Taiwan Childcare & Preschool Finder (English)
+
+Unofficial open-data tool by HHHuang (MIT): search nurseries and preschools
+across Taiwan by city, sector, fee and approved capacity, with aggregated
+penalty records, quasi-public status, a central-government subsidy estimator,
+GIS map, per-city summary and CSV export. Bilingual UI (zh-TW / English).
+
+Key limits: no penalty record found does **not** mean safe; approved capacity
+is **not** live vacancy; nursery fees/quasi-public status are not in the source
+and shown as unknown; revoked-license lists are machine-readable only for
+Taoyuan and Taichung. Institution-level fields only — owner/actor names are
+dropped at ingest and no child or parent data is ever collected.
+
+Run: `cargo build --release && ./target/release/taiwan-childcare`
+then open `http://127.0.0.1:8934`. See docs/API.md for endpoints.
+Data: National ECEC network and childcare matching platform via kiang CC-BY
+open mirrors, plus data.gov.tw datasets 6086/25926/84059. Unofficial;
+official announcements prevail.

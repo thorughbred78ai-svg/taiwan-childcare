@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣托育幼兒園查詢 / Taiwan Childcare &amp; Preschool Finder</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+body{font-family:system-ui,"Noto Sans TC",sans-serif;margin:0;background:#f6f8f7;color:#17352b}
+header{background:#0e6b4f;color:#fff;padding:18px 22px}
+header h1{margin:0;font-size:24px}
+header p{margin:6px 0 0;opacity:.92;font-size:14px}
+.lang{float:right;background:#fff;color:#0e6b4f;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:700}
+main{max-width:1180px;margin:0 auto;padding:16px}
+.warn{background:#fff3cd;border:1px solid #e3c565;border-radius:10px;padding:10px 14px;font-size:14px}
+.card{background:#fff;border-radius:12px;padding:16px;margin:14px 0;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label{font-size:13px;display:flex;flex-direction:column;gap:4px}
+select,input{padding:8px;border:1px solid #b9ccc4;border-radius:8px;font-size:15px}
+button.act{background:#0e6b4f;color:#fff;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;font-weight:700}
+button.ghost{background:#e7f2ed;color:#0e6b4f;border:1px solid #0e6b4f;border-radius:8px;padding:9px 14px;cursor:pointer}
+#map{height:420px;border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px;border-bottom:1px solid #e2ebe6;text-align:left;vertical-align:top}
+th{background:#e7f2ed}
+.badge{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;background:#e7f2ed;color:#0e6b4f}
+.badge.bad{background:#fde3e3;color:#8c1d1d}
+.badge.quasi{background:#e3ecfd;color:#1d3f8c}
+.small{font-size:13px;color:#4a6359}
+.scroll{overflow-x:auto}
+@media(max-width:640px){#map{height:300px}header h1{font-size:19px}}
+</style>
+</head>
+<body>
+<header>
+<button class="lang" id="langBtn" onclick="toggleLang()">English</button>
+<h1 data-zh="台灣托育幼兒園查詢" data-en="Taiwan Childcare &amp; Preschool Finder">台灣托育幼兒園查詢</h1>
+<p data-zh="托嬰中心與幼兒園：費用、核定名額、裁罰紀錄、準公共與補助試算（非官方，開放資料）" data-en="Nurseries and preschools: fees, approved capacity, penalty records, quasi-public status and subsidy estimates (unofficial, open data)">托嬰中心與幼兒園：費用、核定名額、裁罰紀錄、準公共與補助試算（非官方，開放資料）</p>
+</header>
+<main>
+<p class="warn" data-zh="重要：「未查得裁罰紀錄」不代表安全；核定名額不是即時空缺，空缺請向園所確認；費用與補助以主管機關及園所公告為準。本站不蒐集兒童或家長資料。" data-en="Important: no penalty record found does NOT mean safe. Approved capacity is not live vacancy; confirm openings with the institution. Fees and subsidies follow official announcements. This site collects no child or parent data.">重要：「未查得裁罰紀錄」不代表安全；核定名額不是即時空缺，空缺請向園所確認；費用與補助以主管機關及園所公告為準。本站不蒐集兒童或家長資料。</p>
+
+<section class="card">
+<div class="controls">
+<label><span data-zh="縣市" data-en="City / County">縣市</span><select id="city"><option value="">全部 / All</option></select></label>
+<label><span data-zh="類別" data-en="Kind">類別</span><select id="kind">
+<option value="" data-zh="全部" data-en="All">全部</option>
+<option value="preschool" data-zh="幼兒園（2–6歲）" data-en="Preschool (age 2-6)">幼兒園（2–6歲）</option>
+<option value="nursery" data-zh="托嬰中心（0–2歲）" data-en="Nursery (age 0-2)">托嬰中心（0–2歲）</option></select></label>
+<label><span data-zh="設立別" data-en="Sector">設立別</span><select id="type">
+<option value="" data-zh="全部" data-en="All">全部</option>
+<option value="公立" data-zh="公立" data-en="Public">公立</option>
+<option value="非營利" data-zh="非營利" data-en="Nonprofit">非營利</option>
+<option value="私立" data-zh="私立" data-en="Private">私立</option></select></label>
+<label><span data-zh="關鍵字" data-en="Keyword">關鍵字</span><input id="q" size="14" placeholder="園名/鄉鎮/地址"></label>
+<label><span data-zh="月費上限（元）" data-en="Max monthly fee (TWD)">月費上限（元）</span><input id="maxfee" type="number" min="0" step="500" style="width:110px"></label>
+<label><span data-zh="核定名額至少" data-en="Min approved capacity">核定名額至少</span><input id="mincap" type="number" min="0" step="10" style="width:100px"></label>
+<label><span data-zh="只看準公共" data-en="Quasi-public only">只看準公共</span><input id="quasi" type="checkbox"></label>
+<label><span data-zh="只看有裁罰紀錄" data-en="With penalty records only">只看有裁罰紀錄</span><input id="penalty" type="checkbox"></label>
+<button class="act" onclick="search()" data-zh="查詢" data-en="Search">查詢</button>
+<button class="ghost" onclick="downloadCsv()" data-zh="下載 CSV" data-en="Download CSV">下載 CSV</button>
+</div>
+<p class="small" id="meta"></p>
+<div id="map"></div>
+<div class="scroll"><table><thead><tr>
+<th data-zh="名稱" data-en="Name">名稱</th><th data-zh="縣市/鄉鎮" data-en="City / Town">縣市/鄉鎮</th>
+<th data-zh="設立別/準公共" data-en="Sector / Quasi-public">設立別/準公共</th>
+<th data-zh="月平均收費" data-en="Avg monthly fee">月平均收費</th>
+<th data-zh="核定名額" data-en="Approved capacity">核定名額</th>
+<th data-zh="裁罰紀錄" data-en="Penalty records">裁罰紀錄</th>
+<th data-zh="地址/電話" data-en="Address / Phone">地址/電話</th>
+</tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+
+<section class="card">
+<h2 data-zh="補助試算（中央金額，地方加碼未含）" data-en="Subsidy estimate (central amounts, local top-ups excluded)">補助試算（中央金額，地方加碼未含）</h2>
+<div class="controls">
+<label><span data-zh="情境" data-en="Scenario">情境</span><select id="smode">
+<option value="allowance" data-zh="育兒津貼（自行照顧/一般私立）" data-en="Childcare allowance (home care / general private)">育兒津貼（自行照顧/一般私立）</option>
+<option value="nursery_public" data-zh="托育補助：公共化托嬰" data-en="Nursery subsidy: public">托育補助：公共化托嬰</option>
+<option value="nursery_quasi" data-zh="托育補助：準公共托嬰/保母" data-en="Nursery subsidy: quasi-public">托育補助：準公共托嬰/保母</option>
+<option value="preschool_public" data-zh="公立幼兒園家長月繳上限" data-en="Public preschool parent monthly cap">公立幼兒園家長月繳上限</option>
+<option value="preschool_nonprofit" data-zh="非營利幼兒園家長月繳上限" data-en="Nonprofit preschool parent monthly cap">非營利幼兒園家長月繳上限</option>
+<option value="preschool_quasi" data-zh="準公共幼兒園家長月繳上限" data-en="Quasi-public preschool parent monthly cap">準公共幼兒園家長月繳上限</option>
+</select></label>
+<label><span data-zh="子女排序" data-en="Birth order">子女排序</span><select id="sorder">
+<option value="1" data-zh="第1名" data-en="1st child">第1名</option>
+<option value="2" data-zh="第2名" data-en="2nd child">第2名</option>
+<option value="3" data-zh="第3名以上" data-en="3rd or later">第3名以上</option></select></label>
+<label><span data-zh="家庭類別" data-en="Household">家庭類別</span><select id="sincome">
+<option value="general" data-zh="一般家庭" data-en="General">一般家庭</option>
+<option value="middle_low" data-zh="中低收入戶" data-en="Middle-low income">中低收入戶</option>
+<option value="low" data-zh="低收入戶/弱勢" data-en="Low income / disadvantaged">低收入戶/弱勢</option></select></label>
+<button class="act" onclick="calcSubsidy()" data-zh="試算" data-en="Estimate">試算</button>
+</div>
+<p id="subsidyOut" style="font-size:18px;font-weight:700"></p>
+<p class="small" data-zh="育兒津貼與托育補助不可併領；幼兒園月繳上限不含保險、交通、家長會、延長照顧費。資格以衛福部社家署/教育部公告為準。" data-en="Allowance and nursery subsidy cannot be claimed together. Preschool caps exclude insurance, transport, parent-association and extended-care fees. Eligibility follows MOHW/MOE announcements.">育兒津貼與托育補助不可併領；幼兒園月繳上限不含保險、交通、家長會、延長照顧費。資格以衛福部社家署/教育部公告為準。</p>
+</section>
+
+<section class="card">
+<h2 data-zh="縣市彙總" data-en="Summary by city / county">縣市彙總</h2>
+<div class="scroll"><table><thead><tr>
+<th data-zh="縣市" data-en="City / County">縣市</th><th data-zh="幼兒園" data-en="Preschools">幼兒園</th>
+<th data-zh="托嬰中心" data-en="Nurseries">托嬰中心</th><th data-zh="公立/非營利/私立" data-en="Public / Nonprofit / Private">公立/非營利/私立</th>
+<th data-zh="準公共幼兒園" data-en="Quasi-public preschools">準公共幼兒園</th>
+<th data-zh="核定名額合計" data-en="Total approved capacity">核定名額合計</th>
+<th data-zh="月費中位數" data-en="Median monthly fee">月費中位數</th>
+<th data-zh="有裁罰紀錄園所" data-en="Institutions with penalty records">有裁罰紀錄園所</th>
+</tr></thead><tbody id="summaryRows"></tbody></table></div>
+</section>
+
+<section class="card">
+<h2 data-zh="撤銷/廢止立案名冊（僅桃園、臺中機讀開放）" data-en="Revoked-license lists (machine-readable only for Taoyuan &amp; Taichung)">撤銷/廢止立案名冊（僅桃園、臺中機讀開放）</h2>
+<div class="controls">
+<label><span data-zh="關鍵字" data-en="Keyword">關鍵字</span><input id="rq" size="16"></label>
+<button class="act" onclick="searchRevoked()" data-zh="查詢名冊" data-en="Search lists">查詢名冊</button>
+</div>
+<p class="small" data-zh="其他縣市未以機讀格式開放，查無資料不代表立案正常，請向地方教育局確認。" data-en="Other counties do not publish machine-readable lists; no result does not prove good standing. Confirm with the local education bureau.">其他縣市未以機讀格式開放，查無資料不代表立案正常，請向地方教育局確認。</p>
+<div class="scroll"><table><thead><tr>
+<th data-zh="縣市" data-en="City">縣市</th><th data-zh="鄉鎮" data-en="Town">鄉鎮</th>
+<th data-zh="幼兒園名稱" data-en="Preschool name">幼兒園名稱</th><th data-zh="廢止日期" data-en="Revoked date">廢止日期</th>
+</tr></thead><tbody id="revokedRows"></tbody></table></div>
+</section>
+
+<p class="small" data-zh="資料來源：全國教保資訊網、兒童托育媒合平台（kiang 開源鏡像，CC-BY 標示）、政府資料開放平臺。非官方服務，創作者 HHHuang，MIT 授權。負責人/行為人姓名於匯入時丟棄，不儲存、不顯示。" data-en="Sources: National ECEC network and childcare matching platform (kiang open mirrors, CC-BY attribution), data.gov.tw. Unofficial service by HHHuang, MIT license. Owner/actor names are dropped at ingest, never stored or shown.">資料來源：全國教保資訊網、兒童托育媒合平台（kiang 開源鏡像，CC-BY 標示）、政府資料開放平臺。非官方服務，創作者 HHHuang，MIT 授權。負責人/行為人姓名於匯入時丟棄，不儲存、不顯示。</p>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+let lang='zh';
+const T={zh:{total:n=>`共 ${n} 筆（顯示前 200 筆，地圖標記同批）`,unknown:'未提供',none:'未查得紀錄（不代表安全）',records:n=>`${n} 筆`,latest:'最近',fee:v=>`NT$ ${v.toLocaleString()}/月`,cap:v=>`${v} 人`,subsidy:(a,k)=>k==='parent_monthly_cap'?`家長每月繳費上限：NT$ ${a.toLocaleString()}`:`每月補助/津貼：NT$ ${a.toLocaleString()}`,kind:{preschool:'幼兒園',nursery:'托嬰中心'}},
+en:{total:n=>`${n} results (first 200 shown and mapped)`,unknown:'Not provided',none:'No record found (not proof of safety)',records:n=>`${n} records`,latest:'latest',fee:v=>`NT$ ${v.toLocaleString()}/mo`,cap:v=>`${v}`,subsidy:(a,k)=>k==='parent_monthly_cap'?`Parent monthly cap: NT$ ${a.toLocaleString()}`:`Monthly subsidy/allowance: NT$ ${a.toLocaleString()}`,kind:{preschool:'Preschool',nursery:'Nursery'}}};
+function toggleLang(){lang=lang==='zh'?'en':'zh';document.getElementById('langBtn').textContent=lang==='zh'?'English':'ZH';
+document.querySelectorAll('[data-zh]').forEach(el=>{el.innerHTML=el.dataset[lang];});
+document.documentElement.lang=lang==='zh'?'zh-Hant':'en';search();loadSummary();}
+const map=L.map('map').setView([23.8,121.0],7);
+L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}',{attribution:'NLSC',maxZoom:18}).addTo(map);
+let markers=L.layerGroup().addTo(map);
+function params(){const p=new URLSearchParams();
+const v=id=>document.getElementById(id).value;
+if(v('city'))p.set('city',v('city'));if(v('kind'))p.set('kind',v('kind'));if(v('type'))p.set('type',v('type'));
+if(v('q'))p.set('q',v('q'));if(v('maxfee'))p.set('max_fee',v('maxfee'));if(v('mincap'))p.set('min_capacity',v('mincap'));
+if(document.getElementById('quasi').checked)p.set('quasi','1');
+if(document.getElementById('penalty').checked)p.set('penalty','1');return p;}
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+async function search(){const p=params();p.set('limit','200');
+const r=await fetch('/api/institutions?'+p);const j=await r.json();const t=T[lang];
+document.getElementById('meta').textContent=t.total(j.total);
+markers.clearLayers();const pts=[];
+document.getElementById('rows').innerHTML=j.items.map(i=>{
+const pen=i.penalty_count>0?`<span class="badge bad">${t.records(i.penalty_count)}</span><br><span class="small">${t.latest} ${esc(i.penalty_latest)}<br>${esc((i.penalty_laws||[]).join('；'))}</span>`:`<span class="badge">${t.none}</span>`;
+const quasi=i.quasi_public?`<br><span class="badge quasi">${lang==='zh'?'準公共':'Quasi-public'} ${esc(i.quasi_public)}</span>`:'';
+if(i.lat&&i.lng){pts.push([i.lat,i.lng]);L.marker([i.lat,i.lng]).bindPopup(`<b>${esc(i.name)}</b><br>${esc(i.city)}${esc(i.town)}<br>${i.monthly_fee?t.fee(i.monthly_fee):t.unknown}`).addTo(markers);}
+return `<tr><td><b>${esc(i.name)}</b><br><span class="small">${t.kind[i.kind]||i.kind}</span></td>
+<td>${esc(i.city)}<br>${esc(i.town)}</td><td>${esc(i.type||t.unknown)}${quasi}</td>
+<td>${i.monthly_fee?t.fee(i.monthly_fee):t.unknown}</td>
+<td>${i.capacity!=null?t.cap(i.capacity):t.unknown}</td><td>${pen}</td>
+<td>${esc(i.address)}<br>${esc(i.phone)}</td></tr>`;}).join('');
+if(pts.length)map.fitBounds(pts,{padding:[30,30]});}
+function downloadCsv(){location.href='/api/export.csv?'+params();}
+async function calcSubsidy(){const p=new URLSearchParams({mode:document.getElementById('smode').value,birth_order:document.getElementById('sorder').value,income:document.getElementById('sincome').value});
+const r=await fetch('/api/subsidy?'+p);const j=await r.json();
+document.getElementById('subsidyOut').textContent=T[lang].subsidy(j.amount_twd,j.kind);}
+async function loadSummary(){const r=await fetch('/api/summary');const j=await r.json();
+const sel=document.getElementById('city');const cur=sel.value;
+sel.innerHTML='<option value="">'+(lang==='zh'?'全部':'All')+'</option>'+j.cities.map(c=>`<option value="${esc(c.city)}">${esc(c.city)}</option>`).join('');
+sel.value=cur;
+document.getElementById('summaryRows').innerHTML=j.cities.map(c=>`<tr><td><b>${esc(c.city)}</b></td><td>${c.preschool}</td><td>${c.nursery}</td><td>${c.public}/${c.nonprofit}/${c.private}</td><td>${c.quasi_public}</td><td>${c.approved_capacity.toLocaleString()}</td><td>${c.median_monthly_fee?'NT$ '+c.median_monthly_fee.toLocaleString():T[lang].unknown}</td><td>${c.penalty_institutions}</td></tr>`).join('');}
+async function searchRevoked(){const q=document.getElementById('rq').value;
+const r=await fetch('/api/revoked?limit=200&q='+encodeURIComponent(q));const j=await r.json();
+document.getElementById('revokedRows').innerHTML=j.items.map(i=>`<tr><td>${esc(i.city)}</td><td>${esc(i.town)}</td><td>${esc(i.name)}</td><td>${esc(i.revoked_date)}</td></tr>`).join('');}
+loadSummary().then(search);calcSubsidy();searchRevoked();
+</script>
+</body>
+</html>
