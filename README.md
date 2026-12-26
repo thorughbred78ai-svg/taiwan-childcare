@@ -1,3 +1,19 @@
+# Taiwan Childcare Finder — Fees, places and penalties in one place
+
+> **Pain point:** Parents juggle scattered lists to compare preschools. This unifies childcare fees, approved places, quasi-public status, penalty records and subsidy estimates.
+
+[English](#english) | [繁體中文](#zh-tw)
+
+**One-line install:** `git clone https://github.com/thorughbred78ai-svg/taiwan-childcare && cd taiwan-childcare && cargo run --release → http://127.0.0.1:8934`
+
+![screenshot](docs/screenshot.png)
+
+**Ecosystem:** [Taiwan GIS AI](https://github.com/thorughbred78ai-svg/taiwan-gis-ai) · [Gov Data MCP](https://github.com/thorughbred78ai-svg/taiwan-gov-data-mcp) · [Showcase](https://thorughbred78ai-svg.github.io/)
+
+---
+
+<a id="zh-tw"></a>
+
 # 台灣托育幼兒園查詢 taiwan-childcare
 
 [![CI](https://github.com/thorughbred78ai-svg/taiwan-childcare/actions/workflows/ci.yml/badge.svg)](https://github.com/thorughbred78ai-svg/taiwan-childcare/actions/workflows/ci.yml)
