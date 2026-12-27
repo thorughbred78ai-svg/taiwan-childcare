@@ -9,6 +9,7 @@ aggregates, quasi-public status, subsidy estimates) from a local service.
 - Summary: `GET /api/summary` · Revoked: `GET /api/revoked?q=...`
 - Subsidy: `GET /api/subsidy?mode=nursery_quasi&birth_order=1&income=general`
 - CSV: `GET /api/export.csv?city=桃園市`
+- PWA: `GET /manifest.webmanifest`, `GET /sw.js`, `GET /offline.html`; push status `GET /api/push/status` (`cannot_judge` when `VAPID_PUBLIC_KEY` unset; subscriptions stored locally only, never sent by this service)
 - Refresh data: `POST /api/refresh`
 - OGC API - Features: `GET /ogc/collections` (`preschool`/`nursery`), `GET /ogc/collections/{id}/items?bbox=lon,lat,lon,lat&limit=100` (GeoJSON)
 - WFS 2.0: `GET /wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=childcare:preschool&outputFormat=application/geo+json`

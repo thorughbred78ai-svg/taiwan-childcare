@@ -13,6 +13,13 @@ Base: `http://127.0.0.1:8934` · JSON unless noted · no key required (local onl
 | `GET /api/sources` | Sources, privacy note, known unknowns |
 | `GET /api/export.csv` | CSV export (same filters as institutions) |
 | `POST /api/refresh` | Re-fetch upstream open data |
+| `GET /manifest.webmanifest` | PWA manifest (bilingual name, original PNG icons) |
+| `GET /sw.js` | Service worker: app-shell precache + API stale-while-revalidate |
+| `GET /offline.html` | Bilingual offline fallback page |
+| `GET /icons/icon-192.png` · `icon-512.png` · `icon-maskable-512.png` · `apple-touch-icon.png` | PWA icons |
+| `GET /api/push/status` | Web Push status; `status=cannot_judge`, `enabled=false` when `VAPID_PUBLIC_KEY` is unset |
+| `POST /api/push/subscribe` | Store a PushSubscription locally (https endpoint + keys); 503 `cannot_judge` when VAPID unset; never sends a push (`push_sent=false`) |
+| `POST /api/push/unsubscribe` | Remove a stored subscription by `endpoint` |
 | `GET /ogc` | OGC API - Features landing page |
 | `GET /ogc/conformance` | OGC conformance classes |
 | `GET /ogc/collections` | Collections: `preschool` (幼兒園), `nursery` (托嬰中心) |
@@ -44,3 +51,10 @@ vacancy. Institutions without coordinates keep `geometry: null` in
 GeoJSON/GML and render no WMS point; absence never means no institution
 exists. Revoked-license lists have no coordinates and are not published
 as a collection/layer.
+
+PWA/Web Push: subscriptions live only in local `data/push_subscriptions.json`
+(mode 600, gitignored), are never logged or returned, and this service
+sends no notifications itself. Without `VAPID_PUBLIC_KEY`, push is
+`cannot_judge` / not enabled and subscribe is refused — success is never
+faked. Offline API responses served from cache may be stale; with no cache
+the service worker returns 503 `cannot_judge`.

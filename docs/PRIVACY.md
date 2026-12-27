@@ -10,3 +10,9 @@
 - Subsidy estimation is stateless; inputs are not logged or stored.
 - Cache file `data/cache.json` contains only the institution fields above.
 - Telegram example: token from environment only, chat whitelist enforced.
+- PWA: the service worker caches the app shell and same-origin API GET
+  responses in the browser only; map tiles/CDN are network-only.
+- Web Push subscriptions (endpoint + keys), when `VAPID_PUBLIC_KEY` is
+  configured, are stored only in local `data/push_subscriptions.json`
+  (mode 600, gitignored), never logged, returned, or sent anywhere by
+  this service. Without the key, push is `cannot_judge` and nothing is stored.

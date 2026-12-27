@@ -67,7 +67,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now taiwan-childcare.socket
 ```
 
-環境變數：`IDLE_TIMEOUT_SECS`（預設 600，0 停用）、`DATA_DIR`（快取目錄）。
+環境變數：`IDLE_TIMEOUT_SECS`（預設 600，0 停用）、`DATA_DIR`（快取目錄）、`VAPID_PUBLIC_KEY`（Web Push 公鑰，未設定時推播未啟用）。
 
 ## API
 
@@ -87,6 +87,31 @@ systemctl --user enable --now taiwan-childcare.socket
   (`/wfs`, GeoJSON/GML) and WMS 1.3 (`/wms`, SVG/BMP + GetFeatureInfo) for
   direct use in QGIS. Institution-level fields only; no penalty record is
   not proof of safety and approved capacity is not live vacancy.
+
+## PWA 離線與推播（v1.3.0）
+
+- 繁體中文：可安裝 PWA（`manifest.webmanifest` 雙語名稱、原創 PNG icons，
+  無外部 logo）。Service worker 預快取 app shell（首頁、離線頁、manifest、
+  icons），同源 API GET 採 stale-while-revalidate；離線時顯示離線提示，
+  快取資料可能不是最新。地圖圖磚與 CDN 為跨源、僅走網路，離線地圖可能空白。
+  安裝：瀏覽器選單「安裝應用程式／加入主畫面」，或頁面出現安裝按鈕時點選。
+  Web Push 為訂閱框架：`VAPID_PUBLIC_KEY` 未設定時狀態為
+  `cannot_judge`／未啟用、訂閱被拒，絕不假造推播成功；設定後訂閱僅儲存於
+  本機 `data/push_subscriptions.json`（600、gitignore），本服務不讀私鑰、
+  不主動外送任何通知。PWA 需 HTTPS 或 localhost 等安全內容環境。
+- English: Installable PWA (bilingual `manifest.webmanifest`, original PNG
+  icons, no external logo). The service worker precaches the app shell
+  (home, offline page, manifest, icons) and serves same-origin API GETs
+  stale-while-revalidate; an offline banner is shown and cached data may
+  be stale. Map tiles/CDN are cross-origin and network-only, so the map
+  may be blank offline. Install via the browser menu (Install app / Add
+  to Home Screen) or the in-page install button when offered. Web Push
+  is a subscription framework: without `VAPID_PUBLIC_KEY` the status is
+  `cannot_judge` / not enabled and subscriptions are refused — no push
+  success is ever faked. When configured, subscriptions are stored only
+  in local `data/push_subscriptions.json` (mode 600, gitignored); this
+  service reads no private key and sends no notifications itself. A PWA
+  needs a secure context (HTTPS or localhost).
 
 ## 文件
 

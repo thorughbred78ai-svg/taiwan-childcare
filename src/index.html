@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>台灣托育幼兒園查詢 / Taiwan Childcare &amp; Preschool Finder</title>
+<meta name="theme-color" content="#0e6b4f">
+<meta name="description" content="托嬰中心與幼兒園查詢（非官方，開放資料）/ Taiwan nursery and preschool finder (unofficial, open data)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="托育查詢 Childcare">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
 body{font-family:system-ui,"Noto Sans TC",sans-serif;margin:0;background:#f6f8f7;color:#17352b}
@@ -27,6 +36,11 @@ th{background:#e7f2ed}
 .badge.bad{background:#fde3e3;color:#8c1d1d}
 .badge.quasi{background:#e3ecfd;color:#1d3f8c}
 .small{font-size:13px;color:#4a6359}
+#pwaBar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#pwaBar .spacer{flex:1}
+button.act:disabled{background:#9db8ae;cursor:not-allowed}
+#offlineBanner{display:none;background:#8c1d1d;color:#fff;border-radius:10px;padding:10px 14px;font-size:14px;margin:14px 0}
+#offlineBanner.show{display:block}
 .scroll{overflow-x:auto}
 @media(max-width:640px){#map{height:300px}header h1{font-size:19px}}
 </style>
@@ -39,6 +53,23 @@ th{background:#e7f2ed}
 </header>
 <main>
 <p class="warn" data-zh="重要：「未查得裁罰紀錄」不代表安全；核定名額不是即時空缺，空缺請向園所確認；費用與補助以主管機關及園所公告為準。本站不蒐集兒童或家長資料。" data-en="Important: no penalty record found does NOT mean safe. Approved capacity is not live vacancy; confirm openings with the institution. Fees and subsidies follow official announcements. This site collects no child or parent data.">重要：「未查得裁罰紀錄」不代表安全；核定名額不是即時空缺，空缺請向園所確認；費用與補助以主管機關及園所公告為準。本站不蒐集兒童或家長資料。</p>
+<div id="offlineBanner" role="alert"><span data-zh="目前離線：顯示的可能是快取資料，請以恢復連線後的查詢為準；無法判讀不代表安全。" data-en="You are offline: shown data may come from cache. Reconnect for current results; cannot-judge does not mean safe.">目前離線：顯示的可能是快取資料，請以恢復連線後的查詢為準；無法判讀不代表安全。</span></div>
+
+<section class="card" id="pwaCard">
+<h2 data-zh="安裝與離線（PWA）" data-en="Install &amp; offline (PWA)">安裝與離線（PWA）</h2>
+<div id="pwaBar">
+<button class="act" id="installBtn" hidden data-zh="安裝到裝置" data-en="Install app">安裝到裝置</button>
+<span class="small" id="installHint" data-zh="可透過瀏覽器選單「安裝應用程式／加入主畫面」安裝；安裝後可離線開啟已快取的頁面與查詢結果（地圖圖磚需連線）。" data-en="Install via the browser menu (Install app / Add to Home Screen). After installing, cached pages and results open offline (map tiles still need a connection).">可透過瀏覽器選單「安裝應用程式／加入主畫面」安裝；安裝後可離線開啟已快取的頁面與查詢結果（地圖圖磚需連線）。</span>
+<span class="spacer"></span>
+<span class="small" id="netStatus"></span>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px">
+<button class="ghost" id="pushBtn" disabled data-zh="啟用推播通知" data-en="Enable push notifications">啟用推播通知</button>
+<span class="small" id="pushStatus"></span>
+</div>
+<p class="small" data-zh="推播為訂閱框架：伺服器未設定 VAPID 公鑰時標示「未啟用（cannot_judge）」，不會假造推播成功；訂閱僅儲存於本機伺服器，本服務不主動外送通知。" data-en="Push is a subscription framework: when the server has no VAPID public key it is labelled not enabled (cannot_judge) and no push success is faked. Subscriptions are stored on the local server only; this service does not send notifications itself.">推播為訂閱框架：伺服器未設定 VAPID 公鑰時標示「未啟用（cannot_judge）」，不會假造推播成功；訂閱僅儲存於本機伺服器，本服務不主動外送通知。</p>
+</section>
+
 
 <section class="card">
 <div class="controls">
@@ -52,7 +83,7 @@ th{background:#e7f2ed}
 <option value="公立" data-zh="公立" data-en="Public">公立</option>
 <option value="非營利" data-zh="非營利" data-en="Nonprofit">非營利</option>
 <option value="私立" data-zh="私立" data-en="Private">私立</option></select></label>
-<label><span data-zh="關鍵字" data-en="Keyword">關鍵字</span><input id="q" size="14" placeholder="園名/鄉鎮/地址"></label>
+<label><span data-zh="關鍵字" data-en="Keyword">關鍵字</span><input id="q" size="14" placeholder="園名/鄉鎮/地址" data-zh-placeholder="園名/鄉鎮/地址" data-en-placeholder="Name / town / address"></label>
 <label><span data-zh="月費上限（元）" data-en="Max monthly fee (TWD)">月費上限（元）</span><input id="maxfee" type="number" min="0" step="500" style="width:110px"></label>
 <label><span data-zh="核定名額至少" data-en="Min approved capacity">核定名額至少</span><input id="mincap" type="number" min="0" step="10" style="width:100px"></label>
 <label><span data-zh="只看準公共" data-en="Quasi-public only">只看準公共</span><input id="quasi" type="checkbox"></label>
@@ -837,9 +868,21 @@ document.head.appendChild(css);
 let lang='zh';
 const T={zh:{total:n=>`共 ${n} 筆（顯示前 200 筆，地圖標記同批）`,unknown:'未提供',none:'未查得紀錄（不代表安全）',records:n=>`${n} 筆`,latest:'最近',fee:v=>`NT$ ${v.toLocaleString()}/月`,cap:v=>`${v} 人`,subsidy:(a,k)=>k==='parent_monthly_cap'?`家長每月繳費上限：NT$ ${a.toLocaleString()}`:`每月補助/津貼：NT$ ${a.toLocaleString()}`,kind:{preschool:'幼兒園',nursery:'托嬰中心'}},
 en:{total:n=>`${n} results (first 200 shown and mapped)`,unknown:'Not provided',none:'No record found (not proof of safety)',records:n=>`${n} records`,latest:'latest',fee:v=>`NT$ ${v.toLocaleString()}/mo`,cap:v=>`${v}`,subsidy:(a,k)=>k==='parent_monthly_cap'?`Parent monthly cap: NT$ ${a.toLocaleString()}`:`Monthly subsidy/allowance: NT$ ${a.toLocaleString()}`,kind:{preschool:'Preschool',nursery:'Nursery'}}};
+const PWA_T={zh:{online:'連線中',offline:'離線（快取）',pushChecking:'推播狀態確認中…',pushDisabled:'推播未啟用（cannot_judge）：伺服器未設定 VAPID 公鑰。',pushReady:'推播可訂閱：訂閱僅儲存於本機，不外送通知。',pushSubscribed:'已訂閱推播（儲存於本機；本服務不外送通知）。',pushDenied:'通知權限被拒絕，未訂閱。',pushUnsupported:'此瀏覽器不支援 Web Push（cannot_judge）。',pushFailed:'推播訂閱失敗，未假造成功；請稍後再試。',installReady:'可安裝到此裝置。',installed:'已安裝。'},
+en:{online:'Online',offline:'Offline (cached)',pushChecking:'Checking push status...',pushDisabled:'Push not enabled (cannot_judge): no VAPID public key on the server.',pushReady:'Push subscription available: stored locally only, no notifications are sent.',pushSubscribed:'Push subscribed (stored locally; this service sends no notifications).',pushDenied:'Notification permission denied; not subscribed.',pushUnsupported:'This browser does not support Web Push (cannot_judge).',pushFailed:'Push subscription failed; no success was faked. Try again later.',installReady:'Ready to install on this device.',installed:'Installed.'}};
+let pushState='checking';
+function renderPwaStatus(){const t=PWA_T[lang];
+document.getElementById('netStatus').textContent=navigator.onLine?t.online:t.offline;
+document.getElementById('offlineBanner').classList.toggle('show',!navigator.onLine);
+const map={checking:t.pushChecking,disabled:t.pushDisabled,ready:t.pushReady,subscribed:t.pushSubscribed,denied:t.pushDenied,unsupported:t.pushUnsupported,failed:t.pushFailed};
+document.getElementById('pushStatus').textContent=map[pushState]||t.pushChecking;
+document.getElementById('pushBtn').disabled=(pushState!=='ready');}
 function toggleLang(){lang=lang==='zh'?'en':'zh';document.getElementById('langBtn').textContent=lang==='zh'?'English':'ZH';
 document.querySelectorAll('[data-zh]').forEach(el=>{el.innerHTML=el.dataset[lang];});
-document.documentElement.lang=lang==='zh'?'zh-Hant':'en';search();loadSummary();}
+document.documentElement.lang=lang==='zh'?'zh-Hant':'en';
+document.querySelectorAll('[data-zh-placeholder]').forEach(el=>{el.placeholder=el.dataset[lang+'Placeholder']||el.placeholder;});
+document.title=lang==='zh'?'台灣托育幼兒園查詢':'Taiwan Childcare & Preschool Finder';
+renderPwaStatus();search();loadSummary();calcSubsidy();}
 const map=L.map('map').setView([23.8,121.0],7);
 L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}',{attribution:'NLSC',maxZoom:18}).addTo(map);
 let markers=L.layerGroup().addTo(map);
@@ -851,7 +894,7 @@ if(document.getElementById('quasi').checked)p.set('quasi','1');
 if(document.getElementById('penalty').checked)p.set('penalty','1');return p;}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 async function search(){const p=params();p.set('limit','200');
-const r=await fetch('/api/institutions?'+p);const j=await r.json();const t=T[lang];
+const r=await fetch('/api/institutions?'+p).catch(()=>null);const j=r?await r.json().catch(()=>({})):{};j.items=j.items||[];j.total=j.total||0;const t=T[lang];
 document.getElementById('meta').textContent=t.total(j.total);
 markers.clearLayers();const pts=[];
 document.getElementById('rows').innerHTML=j.items.map(i=>{
@@ -866,16 +909,62 @@ return `<tr><td><b>${esc(i.name)}</b><br><span class="small">${t.kind[i.kind]||i
 if(pts.length)map.fitBounds(pts,{padding:[30,30]});}
 function downloadCsv(){location.href='/api/export.csv?'+params();}
 async function calcSubsidy(){const p=new URLSearchParams({mode:document.getElementById('smode').value,birth_order:document.getElementById('sorder').value,income:document.getElementById('sincome').value});
-const r=await fetch('/api/subsidy?'+p);const j=await r.json();
-document.getElementById('subsidyOut').textContent=T[lang].subsidy(j.amount_twd,j.kind);}
-async function loadSummary(){const r=await fetch('/api/summary');const j=await r.json();
+const r=await fetch('/api/subsidy?'+p).catch(()=>null);const j=r?await r.json().catch(()=>({})):{};
+document.getElementById('subsidyOut').textContent=j.amount_twd!=null?T[lang].subsidy(j.amount_twd,j.kind):(lang==='zh'?'離線無法試算（cannot_judge）':'Offline: cannot estimate (cannot_judge)');}
+async function loadSummary(){const r=await fetch('/api/summary').catch(()=>null);const j=r?await r.json().catch(()=>({})):{};j.cities=j.cities||[];
 const sel=document.getElementById('city');const cur=sel.value;
 sel.innerHTML='<option value="">'+(lang==='zh'?'全部':'All')+'</option>'+j.cities.map(c=>`<option value="${esc(c.city)}">${esc(c.city)}</option>`).join('');
 sel.value=cur;
 document.getElementById('summaryRows').innerHTML=j.cities.map(c=>`<tr><td><b>${esc(c.city)}</b></td><td>${c.preschool}</td><td>${c.nursery}</td><td>${c.public}/${c.nonprofit}/${c.private}</td><td>${c.quasi_public}</td><td>${c.approved_capacity.toLocaleString()}</td><td>${c.median_monthly_fee?'NT$ '+c.median_monthly_fee.toLocaleString():T[lang].unknown}</td><td>${c.penalty_institutions}</td></tr>`).join('');}
 async function searchRevoked(){const q=document.getElementById('rq').value;
-const r=await fetch('/api/revoked?limit=200&q='+encodeURIComponent(q));const j=await r.json();
+const r=await fetch('/api/revoked?limit=200&q='+encodeURIComponent(q)).catch(()=>null);const j=r?await r.json().catch(()=>({})):{};j.items=j.items||[];
 document.getElementById('revokedRows').innerHTML=j.items.map(i=>`<tr><td>${esc(i.city)}</td><td>${esc(i.town)}</td><td>${esc(i.name)}</td><td>${esc(i.revoked_date)}</td></tr>`).join('');}
+
+/* ---- PWA: service worker, install prompt, Web Push framework ---- */
+let deferredInstall=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;
+const b=document.getElementById('installBtn');b.hidden=false;
+document.getElementById('installHint').textContent=PWA_T[lang].installReady;});
+window.addEventListener('appinstalled',()=>{deferredInstall=null;
+document.getElementById('installBtn').hidden=true;
+document.getElementById('installHint').textContent=PWA_T[lang].installed;});
+document.getElementById('installBtn').addEventListener('click',async()=>{
+if(!deferredInstall)return;deferredInstall.prompt();
+try{await deferredInstall.userChoice;}catch(e){/* user dismissed */}
+deferredInstall=null;document.getElementById('installBtn').hidden=true;});
+window.addEventListener('online',renderPwaStatus);
+window.addEventListener('offline',renderPwaStatus);
+function urlBase64ToUint8Array(s){const pad='='.repeat((4-s.length%4)%4);
+const b=(s+pad).replace(/-/g,'+').replace(/_/g,'/');
+const raw=atob(b);const out=new Uint8Array(raw.length);
+for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);return out;}
+async function initPush(reg){
+if(!('PushManager' in window)||!('Notification' in window)||!reg){pushState='unsupported';renderPwaStatus();return;}
+try{
+const r=await fetch('/api/push/status');const j=await r.json();
+if(!j.enabled||!j.vapid_public_key){pushState='disabled';renderPwaStatus();return;}
+window.__vapidPublicKey=j.vapid_public_key;
+const existing=await reg.pushManager.getSubscription();
+pushState=existing?'subscribed':'ready';renderPwaStatus();
+}catch(e){pushState='failed';renderPwaStatus();}}
+document.getElementById('pushBtn').addEventListener('click',async()=>{
+try{
+const reg=await navigator.serviceWorker.ready;
+const perm=await Notification.requestPermission();
+if(perm!=='granted'){pushState='denied';renderPwaStatus();return;}
+const sub=await reg.pushManager.subscribe({userVisibleOnly:true,
+applicationServerKey:urlBase64ToUint8Array(window.__vapidPublicKey)});
+const r=await fetch('/api/push/subscribe',{method:'POST',
+headers:{'Content-Type':'application/json'},body:JSON.stringify(sub)});
+const j=await r.json();
+pushState=(r.ok&&j.stored)?'subscribed':'failed';renderPwaStatus();
+}catch(e){pushState='failed';renderPwaStatus();}});
+if('serviceWorker' in navigator){
+navigator.serviceWorker.register('/sw.js',{scope:'/'})
+.then(reg=>initPush(reg))
+.catch(()=>{pushState='unsupported';renderPwaStatus();});
+}else{pushState='unsupported';}
+renderPwaStatus();
 loadSummary().then(search);calcSubsidy();searchRevoked();
 </script>
 </body>
