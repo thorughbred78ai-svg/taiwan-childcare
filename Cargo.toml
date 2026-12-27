@@ -1,6 +1,6 @@
 [package]
 name = "taiwan-childcare"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2021"
 description = "台灣托育幼兒園查詢 / Taiwan childcare & preschool finder: fees, approved capacity, penalty records and subsidies from keyless open data (unofficial)"
 license = "MIT"
