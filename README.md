@@ -74,6 +74,20 @@ systemctl --user enable --now taiwan-childcare.socket
 見 [docs/API.md](docs/API.md)。主要端點：`/api/institutions`、`/api/summary`、
 `/api/revoked`、`/api/subsidy`、`/api/export.csv`、`/api/sources`、`/api/health`。
 
+## OGC / WFS / WMS
+
+- 繁體中文：幼兒園（`preschool`，藍點）與托嬰中心（`nursery`，粉點）點位以
+  OGC API - Features（`/ogc`、`/ogc/collections/{id}/items` GeoJSON）、
+  WFS 2.0（`/wfs`，GeoJSON/GML）與 WMS 1.3（`/wms`，SVG/BMP、GetFeatureInfo）
+  發布，可直接加入 QGIS。僅機構層級欄位；無裁罰紀錄不代表安全，核定名額
+  不是即時空缺；無座標機構 GeoJSON 為 `geometry: null`、WMS 不繪點，
+  缺點不代表機構不存在。撤銷名冊無座標，不發布為圖層。
+- English: Preschool (`preschool`, blue) and nursery (`nursery`, pink) points
+  are published via OGC API - Features (`/ogc`, GeoJSON items), WFS 2.0
+  (`/wfs`, GeoJSON/GML) and WMS 1.3 (`/wms`, SVG/BMP + GetFeatureInfo) for
+  direct use in QGIS. Institution-level fields only; no penalty record is
+  not proof of safety and approved capacity is not live vacancy.
+
 ## 文件
 
 [SKILL.md](SKILL.md) · [docs/API.md](docs/API.md) · [mcp/README.md](mcp/README.md) ·

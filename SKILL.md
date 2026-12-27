@@ -10,6 +10,9 @@ aggregates, quasi-public status, subsidy estimates) from a local service.
 - Subsidy: `GET /api/subsidy?mode=nursery_quasi&birth_order=1&income=general`
 - CSV: `GET /api/export.csv?city=桃園市`
 - Refresh data: `POST /api/refresh`
+- OGC API - Features: `GET /ogc/collections` (`preschool`/`nursery`), `GET /ogc/collections/{id}/items?bbox=lon,lat,lon,lat&limit=100` (GeoJSON)
+- WFS 2.0: `GET /wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=childcare:preschool&outputFormat=application/geo+json`
+- WMS 1.3: `GET /wms?service=WMS&version=1.3.0&request=GetMap&layers=preschool,nursery&crs=CRS:84&bbox=118,21,122.1,26.5&width=800&height=600&format=image/svg+xml`
 
 Rules for agents:
 - `penalty_count=0` means no record found, NEVER report an institution as safe.

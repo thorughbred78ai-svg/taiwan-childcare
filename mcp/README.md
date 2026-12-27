@@ -9,6 +9,7 @@ This service exposes a plain local HTTP JSON API; wrap it as MCP tools:
 | `childcare_revoked` | `GET /api/revoked?q=` |
 | `childcare_subsidy` | `GET /api/subsidy?mode=&birth_order=&income=` |
 | `childcare_sources` | `GET /api/sources` |
+| `childcare_ogc_collections` | `GET /ogc/collections` (`preschool`/`nursery` GeoJSON via `/ogc/collections/{id}/items`) |
 
 Example tool definition:
 

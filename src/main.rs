@@ -7,15 +7,15 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use axum::{
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::{header, StatusCode},
-    response::{Html, IntoResponse},
+    response::{Html, IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -612,6 +612,356 @@ async fn index(State(app): State<Arc<App>>) -> impl IntoResponse {
     Html(include_str!("index.html"))
 }
 
+
+// ---- v1.2.0 OGC API - Features / WFS 2.0 / WMS 1.3 ----
+// Collections = preschool (幼兒園) and nursery (托嬰中心) point layers,
+// following the taiwan-water-hub template. Institution-level fields only:
+// owner/actor names and child/parent data are never present (dropped at
+// ingest). penalty_count=0 means no record found, never "safe"; capacity
+// is approved capacity, never live vacancy; absence of a point (missing
+// coordinates or upstream gaps) never means no institution exists.
+// Revoked-license lists have no coordinates and are not published here.
+
+const COLLECTIONS: &[&str] = &["preschool", "nursery"];
+
+fn touch(app: &Arc<App>) {
+    app.last_activity.store(now(), Ordering::Relaxed);
+}
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+        .replace('"', "&quot;").replace('\'', "&apos;")
+}
+fn collection_title(cat: &str) -> (&'static str, &'static str) {
+    match cat {
+        "preschool" => ("幼兒園", "Preschools"),
+        "nursery" => ("托嬰中心", "Nurseries (infant care centres)"),
+        _ => ("", ""),
+    }
+}
+fn parse_bbox(s: &str) -> Option<(f64, f64, f64, f64)> {
+    let v: Vec<f64> = s.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    if v.len() >= 4 && v[0] < v[2] && v[1] < v[3] {
+        Some((v[0], v[1], v[2], v[3]))
+    } else { None }
+}
+fn in_bbox(i: &Institution, bb: Option<(f64, f64, f64, f64)>) -> bool {
+    match bb {
+        None => true,
+        Some((minx, miny, maxx, maxy)) => match (i.lng, i.lat) {
+            (Some(lon), Some(lat)) => lon >= minx && lon <= maxx && lat >= miny && lat <= maxy,
+            _ => false,
+        },
+    }
+}
+fn feature_id(i: &Institution) -> String {
+    if i.id.is_empty() { format!("{}-{}", i.kind, i.name) } else { i.id.clone() }
+}
+fn feature_geojson(i: &Institution) -> Value {
+    let geometry = match (i.lng, i.lat) {
+        (Some(lon), Some(lat)) => json!({"type":"Point","coordinates":[lon,lat]}),
+        _ => Value::Null,
+    };
+    json!({"type":"Feature","id":feature_id(i),"geometry":geometry,
+        "properties":{
+            "id":feature_id(i),"kind":i.kind,"name":i.name,"city":i.city,
+            "town":i.town,"type":i.typ,"address":i.address,"phone":i.phone,
+            "capacity":i.capacity,"monthly_fee":i.monthly_fee,
+            "quasi_public":i.quasi_public,"active":i.active,
+            "penalty_count":i.penalty_count,"penalty_latest":i.penalty_latest,
+            "penalty_laws":i.penalty_laws,"lat":i.lat,"lng":i.lng,"lon":i.lng}})
+}
+fn collection_json(cat: &str, count: usize) -> Value {
+    let (zh, en) = collection_title(cat);
+    json!({"id":cat,"title":format!("{en} / {zh}"),"itemType":"feature",
+        "description":"Institution-level points only. penalty_count=0 means no record found, NOT safe. capacity is approved capacity, NOT live vacancy.",
+        "crs":["http://www.opengis.net/def/crs/OGC/1.3/CRS84"],
+        "extent":{"spatial":{"bbox":[[118.0,21.0,122.1,26.5]],
+            "crs":"http://www.opengis.net/def/crs/OGC/1.3/CRS84"}},
+        "numberMatched":count,
+        "links":[{"href":format!("/ogc/collections/{cat}/items"),"rel":"items",
+            "type":"application/geo+json","title":"Features"},
+            {"href":format!("/ogc/collections/{cat}"),"rel":"self",
+            "type":"application/json"}]})
+}
+#[derive(Deserialize, Default)]
+struct OgcQ {
+    limit: Option<usize>, offset: Option<usize>, bbox: Option<String>,
+    q: Option<String>, city: Option<String>, town: Option<String>,
+    county: Option<String>, district: Option<String>,
+}
+fn ogc_filter(items: &[Institution], cat: &str, q: &OgcQ) -> Vec<Institution> {
+    let bb = q.bbox.as_deref().and_then(parse_bbox);
+    let city = q.city.as_deref().or(q.county.as_deref());
+    let town = q.town.as_deref().or(q.district.as_deref());
+    items.iter()
+        .filter(|i| i.kind == cat)
+        .filter(|i| city.map(|c| c.is_empty() || i.city == c).unwrap_or(true))
+        .filter(|i| town.map(|t| t.is_empty() || i.town == t).unwrap_or(true))
+        .filter(|i| q.q.as_deref().map(|k| k.is_empty()
+            || i.name.contains(k) || i.address.contains(k) || i.town.contains(k))
+            .unwrap_or(true))
+        .filter(|i| in_bbox(i, bb))
+        .cloned().collect()
+}
+async fn ogc_landing(State(app): State<Arc<App>>) -> Json<Value> {
+    touch(&app);
+    Json(json!({"title":"Taiwan Childcare OGC API - Features",
+        "description":"Preschool (幼兒園) and nursery (托嬰中心) institution points as OGC collections. Institution-level fields only; no owner/actor or child/parent data. penalty_count=0 means no record found, NOT safe; capacity is approved capacity, NOT live vacancy.",
+        "links":[
+            {"href":"/ogc","rel":"self","type":"application/json"},
+            {"href":"/ogc/conformance","rel":"conformance","type":"application/json"},
+            {"href":"/ogc/collections","rel":"data","type":"application/json"},
+            {"href":"/wfs?service=WFS&version=2.0.0&request=GetCapabilities","rel":"wfs","type":"application/xml"},
+            {"href":"/wms?service=WMS&version=1.3.0&request=GetCapabilities","rel":"wms","type":"application/xml"}]}))
+}
+async fn ogc_conformance(State(app): State<Arc<App>>) -> Json<Value> {
+    touch(&app);
+    Json(json!({"conformsTo":[
+        "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core",
+        "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/oas30",
+        "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson"]}))
+}
+async fn ogc_collections(State(app): State<Arc<App>>) -> Json<Value> {
+    touch(&app);
+    let st = app.store.read().unwrap();
+    let cols: Vec<Value> = COLLECTIONS.iter().map(|c| collection_json(c,
+        st.institutions.iter().filter(|i| &i.kind == c).count())).collect();
+    Json(json!({"collections":cols,
+        "links":[{"href":"/ogc/collections","rel":"self","type":"application/json"}]}))
+}
+async fn ogc_collection(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    touch(&app);
+    if !COLLECTIONS.contains(&id.as_str()) {
+        return (StatusCode::NOT_FOUND,
+            Json(json!({"code":"NotFound","description":"unknown collection"}))).into_response();
+    }
+    let st = app.store.read().unwrap();
+    let n = st.institutions.iter().filter(|i| i.kind == id).count();
+    Json(collection_json(&id, n)).into_response()
+}
+async fn ogc_items(State(app): State<Arc<App>>, Path(id): Path<String>,
+                   Query(q): Query<OgcQ>) -> Response {
+    touch(&app);
+    if !COLLECTIONS.contains(&id.as_str()) {
+        return (StatusCode::NOT_FOUND,
+            Json(json!({"code":"NotFound","description":"unknown collection"}))).into_response();
+    }
+    let rows = { let st = app.store.read().unwrap(); ogc_filter(&st.institutions, &id, &q) };
+    let matched = rows.len();
+    let limit = q.limit.unwrap_or(100).clamp(1, 1000);
+    let offset = q.offset.unwrap_or(0);
+    let page: Vec<Value> = rows.into_iter().skip(offset).take(limit)
+        .map(|i| feature_geojson(&i)).collect();
+    let returned = page.len();
+    let mut links = vec![json!({"href":format!("/ogc/collections/{id}/items?limit={limit}&offset={offset}"),
+        "rel":"self","type":"application/geo+json"})];
+    if offset + returned < matched {
+        links.push(json!({"href":format!("/ogc/collections/{id}/items?limit={limit}&offset={}",
+            offset + returned),"rel":"next","type":"application/geo+json"}));
+    }
+    if offset > 0 {
+        links.push(json!({"href":format!("/ogc/collections/{id}/items?limit={limit}&offset={}",
+            offset.saturating_sub(limit)),"rel":"prev","type":"application/geo+json"}));
+    }
+    ([(header::CONTENT_TYPE, "application/geo+json")],
+     Json(json!({"type":"FeatureCollection","features":page,
+        "numberMatched":matched,"numberReturned":returned,"links":links}))).into_response()
+}
+async fn ogc_item(State(app): State<Arc<App>>, Path((id, fid)): Path<(String, String)>) -> Response {
+    touch(&app);
+    let st = app.store.read().unwrap();
+    match st.institutions.iter().find(|i| i.kind == id && feature_id(i) == fid) {
+        Some(i) => ([(header::CONTENT_TYPE, "application/geo+json")],
+                    Json(feature_geojson(i))).into_response(),
+        None => (StatusCode::NOT_FOUND,
+            Json(json!({"code":"NotFound","description":"unknown feature"}))).into_response(),
+    }
+}
+fn kv_lower(q: &HashMap<String, String>) -> HashMap<String, String> {
+    q.iter().map(|(k, v)| (k.to_lowercase(), v.clone())).collect()
+}
+fn xml_response(body: String) -> Response {
+    ([(header::CONTENT_TYPE, "application/xml; charset=utf-8")], body).into_response()
+}
+fn ows_exception(msg: &str) -> Response {
+    (StatusCode::BAD_REQUEST, [(header::CONTENT_TYPE, "application/xml; charset=utf-8")],
+     format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><ows:ExceptionReport xmlns:ows=\"http://www.opengis.net/ows/1.1\" version=\"1.1.0\"><ows:Exception exceptionCode=\"InvalidParameterValue\"><ows:ExceptionText>{}</ows:ExceptionText></ows:Exception></ows:ExceptionReport>",
+        xml_escape(msg))).into_response()
+}
+async fn wfs(State(app): State<Arc<App>>, Query(raw): Query<HashMap<String, String>>) -> Response {
+    touch(&app);
+    let q = kv_lower(&raw);
+    let req = q.get("request").map(|s| s.to_lowercase()).unwrap_or_default();
+    match req.as_str() {
+        "getcapabilities" => {
+            let types: String = COLLECTIONS.iter().map(|c| {
+                let (zh, en) = collection_title(c);
+                format!("<FeatureType><Name>childcare:{c}</Name><Title>{} / {}</Title><DefaultCRS>urn:ogc:def:crs:OGC:1.3:CRS84</DefaultCRS><WGS84BoundingBox><LowerCorner>118.0 21.0</LowerCorner><UpperCorner>122.1 26.5</UpperCorner></WGS84BoundingBox></FeatureType>",
+                    xml_escape(en), xml_escape(zh))
+            }).collect();
+            xml_response(format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><WFS_Capabilities xmlns=\"http://www.opengis.net/wfs/2.0\" xmlns:ows=\"http://www.opengis.net/ows/1.1\" xmlns:childcare=\"https://github.com/thorughbred78ai-svg/taiwan-childcare\" version=\"2.0.0\"><ows:ServiceIdentification><ows:Title>Taiwan Childcare WFS</ows:Title><ows:Abstract>Preschool and nursery institution points. Institution-level fields only. penalty_count=0 means no record found, NOT safe; capacity is approved capacity, NOT live vacancy.</ows:Abstract></ows:ServiceIdentification><ows:OperationsMetadata><ows:Operation name=\"GetCapabilities\"/><ows:Operation name=\"DescribeFeatureType\"/><ows:Operation name=\"GetFeature\"/></ows:OperationsMetadata><FeatureTypeList>{types}</FeatureTypeList></WFS_Capabilities>"))
+        }
+        "describefeaturetype" => xml_response(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><xsd:schema xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:gml=\"http://www.opengis.net/gml/3.2\" targetNamespace=\"https://github.com/thorughbred78ai-svg/taiwan-childcare\" elementFormDefault=\"qualified\"><xsd:element name=\"feature\" type=\"childcare:FeatureType\" xmlns:childcare=\"https://github.com/thorughbred78ai-svg/taiwan-childcare\"/><xsd:complexType name=\"FeatureType\"><xsd:sequence><xsd:element name=\"geometry\" type=\"gml:PointPropertyType\" minOccurs=\"0\"/><xsd:element name=\"name\" type=\"xsd:string\"/><xsd:element name=\"kind\" type=\"xsd:string\"/><xsd:element name=\"city\" type=\"xsd:string\"/><xsd:element name=\"town\" type=\"xsd:string\"/><xsd:element name=\"type\" type=\"xsd:string\"/><xsd:element name=\"address\" type=\"xsd:string\"/><xsd:element name=\"phone\" type=\"xsd:string\"/><xsd:element name=\"capacity\" type=\"xsd:long\" minOccurs=\"0\"/><xsd:element name=\"monthly_fee\" type=\"xsd:long\" minOccurs=\"0\"/><xsd:element name=\"quasi_public\" type=\"xsd:string\"/><xsd:element name=\"active\" type=\"xsd:boolean\" minOccurs=\"0\"/><xsd:element name=\"penalty_count\" type=\"xsd:long\"/><xsd:element name=\"penalty_latest\" type=\"xsd:string\"/></xsd:sequence></xsd:complexType></xsd:schema>".into()),
+        "getfeature" => {
+            let type_names = q.get("typenames").or_else(|| q.get("typename"))
+                .cloned().unwrap_or_else(|| "all".into());
+            let cats: Vec<String> = if type_names == "all" {
+                COLLECTIONS.iter().map(|s| s.to_string()).collect()
+            } else {
+                type_names.split(',').map(|t| t.trim().rsplit(':').next().unwrap_or("").to_string()).collect()
+            };
+            if cats.iter().any(|c| !COLLECTIONS.contains(&c.as_str())) {
+                return ows_exception("unknown typeNames");
+            }
+            let oq = OgcQ { limit: None, offset: None, bbox: q.get("bbox").cloned(),
+                q: q.get("q").cloned(),
+                city: q.get("city").cloned(), town: q.get("town").cloned(),
+                county: q.get("county").cloned(), district: q.get("district").cloned() };
+            let mut rows: Vec<Institution> = Vec::new();
+            { let st = app.store.read().unwrap();
+              for c in &cats { rows.extend(ogc_filter(&st.institutions, c, &oq)); } }
+            let matched = rows.len();
+            let count = q.get("count").or_else(|| q.get("maxfeatures"))
+                .and_then(|s| s.parse::<usize>().ok()).unwrap_or(1000).clamp(1, 10000);
+            let start = q.get("startindex").and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+            let page: Vec<Institution> = rows.into_iter().skip(start).take(count).collect();
+            let fmt = q.get("outputformat").map(|s| s.to_lowercase()).unwrap_or_default();
+            if fmt.contains("json") || fmt.contains("geojson") {
+                let feats: Vec<Value> = page.iter().map(feature_geojson).collect();
+                ([(header::CONTENT_TYPE, "application/geo+json")],
+                 Json(json!({"type":"FeatureCollection","features":feats,
+                    "numberMatched":matched,"numberReturned":feats.len()}))).into_response()
+            } else {
+                let members: String = page.iter().map(|i| {
+                    let geom = match (i.lat, i.lng) {
+                        (Some(lat), Some(lon)) => format!("<childcare:geometry><gml:Point srsName=\"urn:ogc:def:crs:OGC:1.3:CRS84\"><gml:pos>{lon} {lat}</gml:pos></gml:Point></childcare:geometry>"),
+                        _ => String::new(),
+                    };
+                    let cap = i.capacity.map(|v| format!("<childcare:capacity>{v}</childcare:capacity>")).unwrap_or_default();
+                    let fee = i.monthly_fee.map(|v| format!("<childcare:monthly_fee>{v}</childcare:monthly_fee>")).unwrap_or_default();
+                    let act = i.active.map(|v| format!("<childcare:active>{v}</childcare:active>")).unwrap_or_default();
+                    format!("<wfs:member><childcare:feature gml:id=\"{}\">{geom}<childcare:name>{}</childcare:name><childcare:kind>{}</childcare:kind><childcare:city>{}</childcare:city><childcare:town>{}</childcare:town><childcare:type>{}</childcare:type><childcare:address>{}</childcare:address><childcare:phone>{}</childcare:phone>{cap}{fee}<childcare:quasi_public>{}</childcare:quasi_public>{act}<childcare:penalty_count>{}</childcare:penalty_count><childcare:penalty_latest>{}</childcare:penalty_latest></childcare:feature></wfs:member>",
+                        xml_escape(&feature_id(i)), xml_escape(&i.name),
+                        xml_escape(&i.kind), xml_escape(&i.city), xml_escape(&i.town),
+                        xml_escape(&i.typ), xml_escape(&i.address), xml_escape(&i.phone),
+                        xml_escape(&i.quasi_public), i.penalty_count,
+                        xml_escape(&i.penalty_latest))
+                }).collect();
+                xml_response(format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><wfs:FeatureCollection xmlns:wfs=\"http://www.opengis.net/wfs/2.0\" xmlns:gml=\"http://www.opengis.net/gml/3.2\" xmlns:childcare=\"https://github.com/thorughbred78ai-svg/taiwan-childcare\" numberMatched=\"{matched}\" numberReturned=\"{}\">{members}</wfs:FeatureCollection>", page.len()))
+            }
+        }
+        _ => ows_exception("unsupported WFS request"),
+    }
+}
+fn wms_bbox(q: &HashMap<String, String>) -> Option<(f64, f64, f64, f64)> {
+    let bb = parse_bbox(q.get("bbox")?)?;
+    let crs = q.get("crs").or_else(|| q.get("srs")).map(|s| s.to_uppercase()).unwrap_or_default();
+    // WMS 1.3.0 EPSG:4326 axis order is lat,lon; CRS:84 is lon,lat.
+    if crs.contains("4326") { Some((bb.1, bb.0, bb.3, bb.2)) } else { Some(bb) }
+}
+fn wms_layers(q: &HashMap<String, String>) -> Vec<String> {
+    let raw = q.get("layers").or_else(|| q.get("query_layers")).cloned().unwrap_or_else(|| "all".into());
+    if raw == "all" { COLLECTIONS.iter().map(|s| s.to_string()).collect() }
+    else { raw.split(',').map(|t| t.trim().rsplit(':').next().unwrap_or("").to_string()).collect() }
+}
+async fn wms(State(app): State<Arc<App>>, Query(raw): Query<HashMap<String, String>>) -> Response {
+    touch(&app);
+    let q = kv_lower(&raw);
+    let req = q.get("request").map(|s| s.to_lowercase()).unwrap_or_default();
+    match req.as_str() {
+        "getcapabilities" => {
+            let layers: String = COLLECTIONS.iter().map(|c| {
+                let (zh, en) = collection_title(c);
+                format!("<Layer queryable=\"1\"><Name>{c}</Name><Title>{} / {}</Title><CRS>EPSG:4326</CRS><CRS>CRS:84</CRS><EX_GeographicBoundingBox><westBoundLongitude>118.0</westBoundLongitude><eastBoundLongitude>122.1</eastBoundLongitude><southBoundLatitude>21.0</southBoundLatitude><northBoundLatitude>26.5</northBoundLatitude></EX_GeographicBoundingBox></Layer>",
+                    xml_escape(en), xml_escape(zh))
+            }).collect();
+            xml_response(format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><WMS_Capabilities xmlns=\"http://www.opengis.net/wms\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.3.0\"><Service><Name>WMS</Name><Title>Taiwan Childcare WMS</Title><Abstract>Preschool (blue) and nursery (pink) institution point layers. Absence of a point never means no institution exists or that one is safe.</Abstract></Service><Capability><Request><GetCapabilities><Format>text/xml</Format></GetCapabilities><GetMap><Format>image/svg+xml</Format><Format>image/bmp</Format></GetMap><GetFeatureInfo><Format>application/json</Format></GetFeatureInfo></Request><Exception><Format>XML</Format></Exception><Layer><Title>Taiwan Childcare</Title><CRS>EPSG:4326</CRS><CRS>CRS:84</CRS>{layers}</Layer></Capability></WMS_Capabilities>"))
+        }
+        "getmap" | "getfeatureinfo" => {
+            let cats = wms_layers(&q);
+            if cats.iter().any(|c| !COLLECTIONS.contains(&c.as_str())) {
+                return ows_exception("unknown layers");
+            }
+            let Some(bb) = wms_bbox(&q) else { return ows_exception("invalid bbox") };
+            let width = q.get("width").and_then(|s| s.parse::<usize>().ok()).unwrap_or(800).clamp(64, 2048);
+            let height = q.get("height").and_then(|s| s.parse::<usize>().ok()).unwrap_or(600).clamp(64, 2048);
+            let rows: Vec<Institution> = { let st = app.store.read().unwrap();
+                st.institutions.iter()
+                    .filter(|i| cats.iter().any(|c| &i.kind == c) && in_bbox(i, Some(bb)))
+                    .cloned().collect() };
+            if req == "getfeatureinfo" {
+                let px = q.get("i").or_else(|| q.get("x")).and_then(|s| s.parse::<f64>().ok()).unwrap_or(-1.0);
+                let py = q.get("j").or_else(|| q.get("y")).and_then(|s| s.parse::<f64>().ok()).unwrap_or(-1.0);
+                let mut best: Option<(f64, Value)> = None;
+                for i in &rows {
+                    let (lon, lat) = (i.lng.unwrap(), i.lat.unwrap());
+                    let x = (lon - bb.0) / (bb.2 - bb.0) * width as f64;
+                    let y = (bb.3 - lat) / (bb.3 - bb.1) * height as f64;
+                    let d = ((x - px).powi(2) + (y - py).powi(2)).sqrt();
+                    if d <= 12.0 && best.as_ref().map(|(bd, _)| d < *bd).unwrap_or(true) {
+                        best = Some((d, feature_geojson(i)));
+                    }
+                }
+                let feats: Vec<Value> = best.into_iter().map(|(_, f)| f).collect();
+                return Json(json!({"type":"FeatureCollection","features":feats})).into_response();
+            }
+            let fmt = q.get("format").map(|s| s.to_lowercase()).unwrap_or_else(|| "image/svg+xml".into());
+            if fmt.contains("bmp") {
+                // 24-bit BMP point rendering (no image dependency).
+                let row_bytes = ((width * 3 + 3) / 4) * 4;
+                let img_size = row_bytes * height;
+                let mut bmp = Vec::with_capacity(54 + img_size);
+                bmp.extend_from_slice(b"BM");
+                bmp.extend_from_slice(&((54 + img_size) as u32).to_le_bytes());
+                bmp.extend_from_slice(&[0; 4]);
+                bmp.extend_from_slice(&54u32.to_le_bytes());
+                bmp.extend_from_slice(&40u32.to_le_bytes());
+                bmp.extend_from_slice(&(width as i32).to_le_bytes());
+                bmp.extend_from_slice(&(height as i32).to_le_bytes());
+                bmp.extend_from_slice(&1u16.to_le_bytes());
+                bmp.extend_from_slice(&24u16.to_le_bytes());
+                bmp.extend_from_slice(&[0; 24]);
+                bmp.extend_from_slice(&(img_size as u32).to_le_bytes());
+                bmp.extend_from_slice(&[0; 16]);
+                let mut pixels = vec![255u8; img_size];
+                for i in &rows {
+                    let (lon, lat) = (i.lng.unwrap(), i.lat.unwrap());
+                    let cx = ((lon - bb.0) / (bb.2 - bb.0) * width as f64) as i32;
+                    let cy = ((bb.3 - lat) / (bb.3 - bb.1) * height as f64) as i32;
+                    for dy in -3..=3 { for dx in -3..=3 {
+                        let (x, y) = (cx + dx, cy + dy);
+                        if x >= 0 && y >= 0 && (x as usize) < width && (y as usize) < height
+                            && dx * dx + dy * dy <= 9 {
+                            let row = height - 1 - y as usize;
+                            let idx = row * row_bytes + x as usize * 3;
+                            // BGR: preschool #0284c7, nursery #db2777
+                            let (b, g, r) = if i.kind == "nursery" { (119, 39, 219) } else { (199, 132, 2) };
+                            pixels[idx] = b; pixels[idx + 1] = g; pixels[idx + 2] = r;
+                        }
+                    } }
+                }
+                bmp.extend_from_slice(&pixels);
+                ([(header::CONTENT_TYPE, "image/bmp")], bmp).into_response()
+            } else if fmt.contains("svg") {
+                let circles: String = rows.iter().map(|i| {
+                    let (lon, lat) = (i.lng.unwrap(), i.lat.unwrap());
+                    let x = (lon - bb.0) / (bb.2 - bb.0) * width as f64;
+                    let y = (bb.3 - lat) / (bb.3 - bb.1) * height as f64;
+                    let fill = if i.kind == "nursery" { "#db2777" } else { "#0284c7" };
+                    format!("<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"4\" fill=\"{fill}\"><title>{} ({})</title></circle>",
+                        xml_escape(&i.name), xml_escape(&i.kind))
+                }).collect();
+                ([(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")],
+                 format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\"><rect width=\"100%\" height=\"100%\" fill=\"#fdf2f8\"/>{circles}</svg>")).into_response()
+            } else {
+                ows_exception("unsupported format; use image/svg+xml or image/bmp")
+            }
+        }
+        _ => ows_exception("unsupported WMS request"),
+    }
+}
+
 #[tokio::main]
 async fn main() {
     // Serve immediately from cache (if any); refresh in background when stale.
@@ -658,6 +1008,14 @@ async fn main() {
         .route("/api/sources", get(sources))
         .route("/api/export.csv", get(export_csv))
         .route("/api/refresh", post(refresh))
+        .route("/ogc", get(ogc_landing))
+        .route("/ogc/conformance", get(ogc_conformance))
+        .route("/ogc/collections", get(ogc_collections))
+        .route("/ogc/collections/{id}", get(ogc_collection))
+        .route("/ogc/collections/{id}/items", get(ogc_items))
+        .route("/ogc/collections/{id}/items/{fid}", get(ogc_item))
+        .route("/wfs", get(wfs))
+        .route("/wms", get(wms))
         .with_state(app);
 
     // systemd socket activation: fd 3 when LISTEN_FDS set
@@ -730,5 +1088,39 @@ mod tests {
         let items = vec![Institution { name: "甲幼兒園".into(), city: "桃園市".into(), kind: "preschool".into(), monthly_fee: Some(3000), ..Default::default() }];
         let f = Filter { max_fee: Some(2000), ..Default::default() };
         assert_eq!(apply_filter(&items, &f).len(), 0);
+    }
+
+    #[test]
+    fn ogc_geojson_bbox_and_xml_escape() {
+        assert_eq!(xml_escape("a<&>\"'"), "a&lt;&amp;&gt;&quot;&apos;");
+        let items = vec![
+            Institution { id: "p1".into(), kind: "preschool".into(), name: "甲<幼兒園>".into(),
+                city: "桃園市".into(), town: "中壢區".into(), capacity: Some(120),
+                lat: Some(24.9), lng: Some(121.2), ..Default::default() },
+            Institution { id: "n1".into(), kind: "nursery".into(), name: "乙托嬰中心".into(),
+                city: "桃園市".into(), lat: Some(25.0), lng: Some(121.3), ..Default::default() },
+            Institution { id: "p2".into(), kind: "preschool".into(), name: "無座標幼兒園".into(),
+                ..Default::default() },
+        ];
+        let q = OgcQ { bbox: Some("121.0,24.8,121.25,25.0".into()), ..Default::default() };
+        let rows = ogc_filter(&items, "preschool", &q);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "p1");
+        let f = feature_geojson(&rows[0]);
+        assert_eq!(f["geometry"]["coordinates"][0], 121.2);
+        assert_eq!(f["properties"]["capacity"], 120);
+        assert!(f["properties"].get("owner").is_none());
+        // no-coordinate feature keeps null geometry, never a faked point
+        assert!(feature_geojson(&items[2])["geometry"].is_null());
+        assert_eq!(collection_title("preschool").0, "幼兒園");
+        assert_eq!(collection_title("nursery").0, "托嬰中心");
+        // WMS 1.3 EPSG:4326 bbox is lat,lon and must be swapped
+        let mut m = HashMap::new();
+        m.insert("bbox".to_string(), "24.8,121.0,25.0,121.25".to_string());
+        m.insert("crs".to_string(), "EPSG:4326".to_string());
+        assert_eq!(wms_bbox(&m), Some((121.0, 24.8, 121.25, 25.0)));
+        m.insert("crs".to_string(), "CRS:84".to_string());
+        m.insert("bbox".to_string(), "121.0,24.8,121.25,25.0".to_string());
+        assert_eq!(wms_bbox(&m), Some((121.0, 24.8, 121.25, 25.0)));
     }
 }
