@@ -98,7 +98,7 @@ systemctl --user enable --now taiwan-childcare.socket
   Web Push 為訂閱框架：`VAPID_PUBLIC_KEY` 未設定時狀態為
   `cannot_judge`／未啟用、訂閱被拒，絕不假造推播成功；設定後訂閱僅儲存於
   本機 `data/push_subscriptions.json`（600、gitignore），本服務不讀私鑰、
-  不主動外送任何通知。PWA 需 HTTPS 或 localhost 等安全內容環境。
+  不主動外送任何通知。PWA 需 HTTPS 或 localhost 等安全內容環境。金鑰產生與寄送端現況見 [docs/VAPID.md](docs/VAPID.md)。
 - English: Installable PWA (bilingual `manifest.webmanifest`, original PNG
   icons, no external logo). The service worker precaches the app shell
   (home, offline page, manifest, icons) and serves same-origin API GETs
@@ -111,7 +111,7 @@ systemctl --user enable --now taiwan-childcare.socket
   success is ever faked. When configured, subscriptions are stored only
   in local `data/push_subscriptions.json` (mode 600, gitignored); this
   service reads no private key and sends no notifications itself. A PWA
-  needs a secure context (HTTPS or localhost).
+  needs a secure context (HTTPS or localhost). Key generation and honest sender status: [docs/VAPID.md](docs/VAPID.md).
 
 ## 文件
 

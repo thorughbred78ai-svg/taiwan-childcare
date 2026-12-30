@@ -3,8 +3,7 @@
 //! owner / person-in-charge / penalty actor names and any child or parent
 //! data are dropped at ingest and never stored or served.
 #[cfg(feature = "mimalloc")]
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+service_core::define_global_allocator!();
 
 use axum::{
     extract::{Path, Query, State},
@@ -562,11 +561,7 @@ async fn sources() -> impl IntoResponse {
 }
 
 fn csv_escape(v: &str) -> String {
-    if v.contains([',', '"', '\n']) {
-        format!("\"{}\"", v.replace('"', "\"\""))
-    } else {
-        v.to_string()
-    }
+    tw_data_utils::csv_escape(v)
 }
 
 async fn export_csv(State(app): State<Arc<App>>, Query(f): Query<Filter>) -> impl IntoResponse {
@@ -853,8 +848,7 @@ fn touch(app: &Arc<App>) {
     app.last_activity.store(now(), Ordering::Relaxed);
 }
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-        .replace('"', "&quot;").replace('\'', "&apos;")
+    tw_data_utils::xml_escape(s)
 }
 fn collection_title(cat: &str) -> (&'static str, &'static str) {
     match cat {
@@ -864,10 +858,7 @@ fn collection_title(cat: &str) -> (&'static str, &'static str) {
     }
 }
 fn parse_bbox(s: &str) -> Option<(f64, f64, f64, f64)> {
-    let v: Vec<f64> = s.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-    if v.len() >= 4 && v[0] < v[2] && v[1] < v[3] {
-        Some((v[0], v[1], v[2], v[3]))
-    } else { None }
+    ogc_features::parse_bbox_tuple(s)
 }
 fn in_bbox(i: &Institution, bb: Option<(f64, f64, f64, f64)>) -> bool {
     match bb {
@@ -941,10 +932,7 @@ async fn ogc_landing(State(app): State<Arc<App>>) -> Json<Value> {
 }
 async fn ogc_conformance(State(app): State<Arc<App>>) -> Json<Value> {
     touch(&app);
-    Json(json!({"conformsTo":[
-        "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core",
-        "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/oas30",
-        "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson"]}))
+    Json(json!({"conformsTo":ogc_features::CONFORMANCE}))
 }
 async fn ogc_collections(State(app): State<Arc<App>>) -> Json<Value> {
     touch(&app);
@@ -1254,18 +1242,10 @@ async fn main() {
         .with_state(app);
 
     // systemd socket activation: fd 3 when LISTEN_FDS set
-    #[cfg(unix)]
-    let listener = if std::env::var("LISTEN_FDS").map(|v| v != "0").unwrap_or(false) {
-        use std::os::unix::io::FromRawFd;
-        let std_listener = unsafe { std::net::TcpListener::from_raw_fd(3) };
-        if let Err(e) = std_listener.set_nonblocking(true) { eprintln!("error: socket-activation listener: {e}"); std::process::exit(1); }
-        match tokio::net::TcpListener::from_std(std_listener) { Ok(v) => v, Err(e) => { eprintln!("error: socket-activation listener: {e}"); std::process::exit(1); } }
-    } else {
-        match tokio::net::TcpListener::bind(std::env::var("BIND_ADDR").unwrap_or_else(|_| format!("127.0.0.1:{}", std::env::var("PORT").ok().and_then(|v| v.parse::<u16>().ok()).unwrap_or(PORT)))).await { Ok(v) => v, Err(e) => { eprintln!("error: cannot bind: {e} (address already in use or invalid; set PORT or BIND_ADDR to a free address)"); std::process::exit(1); } }
-    };
-    #[cfg(not(unix))]
-    let listener = {
-        match tokio::net::TcpListener::bind(std::env::var("BIND_ADDR").unwrap_or_else(|_| format!("127.0.0.1:{}", std::env::var("PORT").ok().and_then(|v| v.parse::<u16>().ok()).unwrap_or(PORT)))).await { Ok(v) => v, Err(e) => { eprintln!("error: cannot bind: {e} (address already in use or invalid; set PORT or BIND_ADDR to a free address)"); std::process::exit(1); } }
+    let addr = service_core::bind_from_env(PORT);
+    let listener = match service_core::runtime::make_listener(&addr).await {
+        Ok(v) => v,
+        Err(e) => { eprintln!("error: cannot bind {addr}: {e} (address already in use or invalid; set PORT or BIND_ADDR to a free address)"); std::process::exit(1); }
     };
     eprintln!("listening on {}", listener.local_addr().map(|a| a.to_string()).unwrap_or_default());
     if let Err(e) = axum::serve(listener, router).await { eprintln!("error: server failed: {e}"); std::process::exit(1); }
