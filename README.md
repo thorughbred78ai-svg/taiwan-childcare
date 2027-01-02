@@ -19,7 +19,7 @@
 # 台灣托育幼兒園查詢 taiwan-childcare
 
 [![CI](https://github.com/thorughbred78ai-svg/taiwan-childcare/actions/workflows/ci.yml/badge.svg)](https://github.com/thorughbred78ai-svg/taiwan-childcare/actions/workflows/ci.yml)
-![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
+![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT-green.svg)
 ![Rust](https://img.shields.io/badge/Rust-axum-orange.svg)
 ![Port](https://img.shields.io/badge/port-127.0.0.1%3A8934-blue.svg)
 
